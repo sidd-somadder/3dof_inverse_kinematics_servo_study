@@ -34,26 +34,14 @@ void setup() {
     SERVO_E.attach(11, 400, 2400);
 
     // On start up, all three servos start at 90 degrees, 
-    SERVO_E.writeMicroseconds(angleToMicroseconds(90, min_us, max_us));
-    SERVO_B.writeMicroseconds(angleToMicroseconds(90, min_us, max_us));
+    SERVO_B.writeMicroseconds(angleToMicroseconds(0, min_us, max_us));
     delay(1000);
-    // SERVO_S.writeMicroseconds(angleToMicroseconds(0, min_us, max_us));
-    // delay(1000);
-    // SERVO_S.writeMicroseconds(angleToMicroseconds(45, min_us, max_us));
-    // delay(1000);
-    // SERVO_S.writeMicroseconds(angleToMicroseconds(90, min_us, max_us));
-    // //SERVO_B.writeMicroseconds(angleToMicroseconds(90, min_us, max_us));
-    // delay(1000);
-    // SERVO_E.writeMicroseconds(angleToMicroseconds(0, min_us, max_us));
-    // delay(1000);
-    // SERVO_E.writeMicroseconds(angleToMicroseconds(45, min_us, max_us));
-    // delay(1000);
-    SERVO_E.writeMicroseconds(angleToMicroseconds(90, min_us, max_us));
-    //SERVO_S.write(START_ANG);
-
+    SERVO_S.writeMicroseconds(angleToMicroseconds(0, min_us, max_us));
+    delay(1000);
+    SERVO_E.writeMicroseconds(angleToMicroseconds(0, min_us, max_us));
+    delay(1000);
     // Set baud rate
     Serial.begin(9600);
-
     delay(500);
 }
 
@@ -71,32 +59,18 @@ void loop() {
     Serial.print(", z = ");
     Serial.print(z_p);
     Serial.println(")"); 
-        
-    // Calculate radius of target point from origin (the shoulder in this case)
+
     double r = sqrt(sq(x_p) + sq(y_p) + sq(z_p));
-
-    // Calculate SERVO_B (base) angle using target coordinates
+        
     double theta_B = rad2deg(atan2(y_p, x_p)) - 90;
+    double theta_S = rad2deg(getShoulderAngle(r, x_p, y_p, z_p));  // (beta + gamma) - PI/2
+    double theta_E = rad2deg(getElbowAngle(r));                    // alpha - PI
 
-    // Calculate SERVO_S (shoulder) angle using law of cosines
-    double theta_S = rad2deg(getShoulderAngle(r, x_p, y_p, z_p));
-    
-    //Calculate SERVO_E (elbow) angle using law of cosines
-    double theta_E = rad2deg(getElbowAngle(r));
+    if (y_p < 0) { theta_B += 180; theta_S = -theta_S; theta_E = -theta_E; }
 
-    if(y_p < 0){
-        theta_S = 180 - theta_S;
-        theta_E = -theta_E; 
-
-    }
-
-    // Map & constrain angles for each servo's output, rounding since 
-    // Servo.write() uses truncation on the raw input instead, introducing error
-    int B_cmd = constrain(theta_B+90, 0, 180);
-    int S_cmd = constrain(theta_S, 0, 180);
-    int E_cmd = constrain(theta_E+90, 0, 180);
-
-
+    double B_cmd = constrain(theta_B, -90, 90);
+    double S_cmd = constrain(theta_S, -90, 90);
+    double E_cmd = constrain(theta_E, -90, 90);
 
     Serial.print("Base Angle: ");
     Serial.println(theta_B);
@@ -106,12 +80,16 @@ void loop() {
     Serial.println(theta_E);
     Serial.println("---");
 
-    // Call method to move servos smoother instead of having them snap to new position
+    // Call method to move servos on microseconds for better angular precision.
         SERVO_B.writeMicroseconds(angleToMicroseconds(B_cmd, min_us, max_us));
+        delay(500);
         SERVO_S.writeMicroseconds(angleToMicroseconds(S_cmd, min_us, max_us));
+        delay(500);
         SERVO_E.writeMicroseconds(angleToMicroseconds(E_cmd, min_us, max_us));
     
     delay(2000);
+    
+
     }
 }
 
@@ -128,7 +106,7 @@ double getElbowAngle(double r){
     double alpha = atan2(E,D);
 
     // theta_E is the difference between pi & interior angle alpha.
-    return alpha - PI ;
+    return alpha - PI;
 }
 
 // Note that x_p and y_p are currently global doubles, but in the future this wouldn't be the case
@@ -143,11 +121,11 @@ double getShoulderAngle(double r, double x_p, double y_p, double z_p){
     double K = (sq(link_A) + sq(r) - sq(link_B)) / (2 * link_A * r);
     double L = sqrt(1 - sq(K));
 
-    // divide L/K for tan(alpha) and get alpha in radians with arctangent.
+    // divide L/K for tan(gamma) and get gamma in radians with arctangent.
     double gamma = atan2(L,K);
 
     // theta_S is the difference between the angles between target vector and the ground and between arm link 1 and the target vector 
-    return (beta+gamma);
+    return (beta+gamma) - PI/2;
 }
 
 // check if an target coordinate is even within theoretical reach of the arm; set the origin at the shoulder 
@@ -159,7 +137,6 @@ bool isReachable(double x, double y, double z){
 }
 
 int angleToMicroseconds(double deg, int us_min, int us_max) {
-    deg = constrain(deg, 0.0, 180.0);
-    return (int)round(us_min + (deg / 180.0) * (us_max - us_min));
+    deg = constrain(deg, -90.0, 90);
+    return (int)round(us_min + ((deg+90.0) / 180.0) * (us_max - us_min));
 }
-
